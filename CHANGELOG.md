@@ -12,6 +12,12 @@ that section as the GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `examples/grpo_train.py`: auto-detect GPU bfloat16 support in `make_config()`
+  and add `--bf16`/`--no-bf16` and `--use-cpu` CLI flags so `GRPOConfig` builds
+  cleanly on CPU-only machines and macOS without a CUDA GPU.
+
 ## [0.2.0] - 2026-12-08
 
 ### Security
