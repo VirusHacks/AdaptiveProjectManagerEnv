@@ -242,12 +242,30 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--learning-rate", type=float, default=1e-6)
     parser.add_argument("--max-completion-length", type=int, default=384)
     parser.add_argument("--use-vllm", action="store_true", help="generate with vLLM (TRL option)")
+    parser.add_argument(
+        "--bf16",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="use bfloat16 precision (default: auto-detect GPU support)",
+    )
+    parser.add_argument(
+        "--use-cpu",
+        action="store_true",
+        help="run on CPU even when a GPU is available",
+    )
     args = parser.parse_args(argv)
     args.scenario = args.scenario or ["easy"]
     for task_id in args.scenario:
         if task_id not in TASK_REGISTRY:
             parser.error(f"unknown scenario {task_id!r}")
     return args
+
+
+def _bf16_gpu_available() -> bool:
+    """True when the active GPU backend supports bfloat16 (CUDA, MPS, etc.)."""
+    from transformers.utils import is_torch_bf16_gpu_available
+
+    return bool(is_torch_bf16_gpu_available())
 
 
 def train(args: argparse.Namespace) -> None:
@@ -273,6 +291,11 @@ def make_config(args: argparse.Namespace) -> Any:
     """The GRPOConfig for ``args`` (needs the llm-train extra)."""
     from trl import GRPOConfig
 
+    use_cpu = bool(getattr(args, "use_cpu", False))
+    bf16 = getattr(args, "bf16", None)
+    if bf16 is None:
+        bf16 = False if use_cpu else _bf16_gpu_available()
+
     return GRPOConfig(
         output_dir=str(args.output_dir),
         max_steps=args.max_steps,
@@ -281,6 +304,8 @@ def make_config(args: argparse.Namespace) -> Any:
         learning_rate=args.learning_rate,
         max_completion_length=args.max_completion_length,
         use_vllm=args.use_vllm,
+        bf16=bf16,
+        use_cpu=use_cpu,
         logging_steps=5,
         save_steps=50,
         report_to="none",

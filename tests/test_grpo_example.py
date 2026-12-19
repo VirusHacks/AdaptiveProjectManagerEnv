@@ -134,6 +134,10 @@ def test_dataset_day_replays_the_same_state(grpo):
 def test_parse_args_defaults(grpo):
     args = grpo.parse_args([])
     assert args.scenario == ["easy"] and args.model == grpo.DEFAULT_MODEL
+    assert args.bf16 is None and args.use_cpu is False
+    assert grpo.parse_args(["--bf16"]).bf16 is True
+    assert grpo.parse_args(["--no-bf16"]).bf16 is False
+    assert grpo.parse_args(["--use-cpu"]).use_cpu is True
     with pytest.raises(SystemExit):
         grpo.parse_args(["--scenario", "nope"])
 
@@ -145,3 +149,36 @@ def test_grpo_config_builds(grpo, tmp_path):
     config = grpo.make_config(args)
     assert config.num_generations == args.num_generations
     assert config.max_completion_length == args.max_completion_length
+
+
+def test_grpo_config_builds_without_bf16_gpu(grpo, tmp_path, monkeypatch):
+    """make_config() disables bf16 instead of raising when no bf16-capable GPU exists."""
+    pytest.importorskip("trl")
+    import torch
+    import transformers.training_args as training_args
+    import transformers.utils as transformers_utils
+
+    monkeypatch.setattr(training_args, "is_torch_bf16_gpu_available", lambda: False)
+    monkeypatch.setattr(training_args, "is_torch_mps_available", lambda: False)
+    monkeypatch.setattr(transformers_utils, "is_torch_bf16_gpu_available", lambda: False)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+    args = grpo.parse_args(["--output-dir", str(tmp_path), "--max-steps", "1"])
+    config = grpo.make_config(args)
+    assert config.bf16 is False
+    assert config.use_cpu is False
+    assert config.device.type == "cpu"
+
+
+def test_grpo_config_use_cpu_and_no_bf16_flags(grpo, tmp_path):
+    """Explicit --use-cpu and --no-bf16 flags override auto-detection."""
+    pytest.importorskip("trl")
+    cpu_args = grpo.parse_args(["--output-dir", str(tmp_path), "--max-steps", "1", "--use-cpu"])
+    cpu_config = grpo.make_config(cpu_args)
+    assert cpu_config.use_cpu is True
+    assert cpu_config.bf16 is False
+    assert cpu_config.device.type == "cpu"
+
+    no_bf16_args = grpo.parse_args(["--output-dir", str(tmp_path), "--max-steps", "1", "--no-bf16"])
+    no_bf16_config = grpo.make_config(no_bf16_args)
+    assert no_bf16_config.bf16 is False
